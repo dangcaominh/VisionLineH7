@@ -117,7 +117,7 @@ static void line_camera_run()
     // tb6612fng_set_speed(MOTOR_RIGHT, right_duty);
     // tb6612fng_enable();
 
-    grayscale_to_yuy2(gray, ycbcr_buffer);
+    //grayscale_to_yuy2(gray, ycbcr_buffer);
 
     SCB_CleanDCache_by_Addr((uint32_t*)ycbcr_buffer, IMAGE_SIZE);
 

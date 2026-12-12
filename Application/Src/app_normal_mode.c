@@ -20,10 +20,13 @@
 #include "camera.h"
 #include "tb6612fng.h"
 #include "itr20001.h"
+#include <stdio.h>
 
-#define SAMPLETIME_S  0.005F
-#define BASE_DUTY     50.0F
-#define STEER_LIMIT   80.0F
+#define SAMPLETIME_S  0.002F
+#define BASE_DUTY     100.0F
+#define STEER_LIMIT   120.0F
+#define START_FRAMES 8
+#define CONFIRM_FRAMES 3
 
 extern uint8_t gray[PIXELS];
 extern uint8_t ycbcr_buffer[IMAGE_SIZE];
@@ -31,7 +34,9 @@ extern sys_run_mode_t run_mode;
 static uint16_t adc_buffer[SENSOR_NUM];
 static struct pid_controller steering_pid;
 static line_sensor_error_t line_error;
-line_sensor_branch_t selected_branch = LINE_SENSOR_BRANCH_NONE;
+line_sensor_branch_t selected_branch = LINE_SENSOR_BRANCH_LEFT;
+
+static line_sensor_branch_t decide_branch_at_start(void);
 
 const struct sys_mode_api normal_mode_api =
 {
@@ -49,7 +54,7 @@ static int normal_mode_init()
         return -1;
     }
 
-    if (pid_init(&steering_pid, 2.0F, 1.2F, 0.15F,
+    if (pid_init(&steering_pid, 2.6F, 1.2F, 0.2F,
                  SAMPLETIME_S,
                  -STEER_LIMIT,
                  STEER_LIMIT) != 0)
@@ -64,8 +69,32 @@ static int normal_mode_init()
         return -1;
     }
 
+    selected_branch = decide_branch_at_start();
+    if (selected_branch == LINE_SENSOR_BRANCH_LEFT)
+    {
+        HAL_GPIO_WritePin(LED3_GPIO_Port, LED3_Pin, 1);
+    }
+
     return 0;
 }
+
+static line_sensor_branch_t decide_branch_at_start(void)
+{
+    int right = 0;
+    for (int i = 0; i < START_FRAMES; i++)
+    {
+        get_yuy2(ycbcr_buffer);                  /* phải chờ frame mới, tuỳ driver của bạn */
+        yuy2_to_grayscale(ycbcr_buffer, gray);
+        if (detect_obstacle(gray) == OBSTACLE_RIGHT) right++;
+        HAL_Delay(35);
+    }
+
+    /* thấy vật ở phải -> đi nhánh trái, ngược lại đi nhánh phải */
+    return (2 * right >= START_FRAMES) ? LINE_SENSOR_BRANCH_LEFT
+                                       : LINE_SENSOR_BRANCH_RIGHT;
+}
+
+int counter = 0;
 
 static void normal_mode_run()
 {
@@ -76,22 +105,6 @@ static void normal_mode_run()
     }
 
     last = HAL_GetTick();
-
-    get_yuy2(ycbcr_buffer);
-    yuy2_to_grayscale(ycbcr_buffer, gray);
-
-    obstacle_side_t side = detect_obstacle(gray);
-
-    if (side == OBSTACLE_LEFT)
-    {
-        selected_branch = LINE_SENSOR_BRANCH_RIGHT;
-        HAL_GPIO_WritePin(LED3_GPIO_Port, LED3_Pin, GPIO_PIN_SET);
-    }
-    else if (side == OBSTACLE_RIGHT)
-    {
-        selected_branch = LINE_SENSOR_BRANCH_LEFT;
-        HAL_GPIO_WritePin(LED3_GPIO_Port, LED3_Pin, GPIO_PIN_RESET);
-    }
 
 
     if (line_sensor_read(adc_buffer) != HAL_OK)
@@ -124,6 +137,44 @@ static void normal_mode_run()
     tb6612fng_set_speed(MOTOR_LEFT, left_duty);
     tb6612fng_set_speed(MOTOR_RIGHT, right_duty);
     tb6612fng_enable();
+
+    get_yuy2(ycbcr_buffer);
+    yuy2_to_grayscale(ycbcr_buffer, gray);
+
+    obstacle_side_t side = detect_obstacle(gray);
+
+    if (side == OBSTACLE_LEFT)
+    {
+        counter--;
+        if(counter >= 0)
+        {
+            counter = 0;
+        }
+        if (counter == -CONFIRM_FRAMES)
+        {
+            selected_branch = LINE_SENSOR_BRANCH_RIGHT;
+            HAL_GPIO_WritePin(LED3_GPIO_Port, LED3_Pin, GPIO_PIN_RESET);
+            counter = 0;
+        }
+    }
+    else if (side == OBSTACLE_RIGHT)
+    {
+        counter++;
+        if (counter <= 0)
+        {
+            counter = 0;
+        }
+        if (counter == CONFIRM_FRAMES)
+        {
+            selected_branch = LINE_SENSOR_BRANCH_LEFT;
+            HAL_GPIO_WritePin(LED3_GPIO_Port, LED3_Pin, GPIO_PIN_SET);
+            counter = 0;
+        }
+    }
+    else
+    {
+        counter = 0;
+    }
 
     SCB_CleanDCache_by_Addr((uint32_t*)ycbcr_buffer, IMAGE_SIZE);
 }
