@@ -14,10 +14,18 @@
 #ifndef ITR20001_H
 #define ITR20001_H
 
+#include <stdbool.h>
 #include "main.h"
 
 #define SENSOR_NUM  5
 #define SENSOR_SPACING 16
+
+typedef enum
+{
+    LINE_SENSOR_BRANCH_NONE = 0,
+    LINE_SENSOR_BRANCH_LEFT,
+    LINE_SENSOR_BRANCH_RIGHT
+} line_sensor_branch_t;
 
 typedef struct
 {
@@ -28,6 +36,10 @@ typedef struct
 HAL_StatusTypeDef line_sensor_init(void);
 HAL_StatusTypeDef line_sensor_read(uint16_t* buffer);
 int line_sensor_calculate_error(uint16_t* adc, line_sensor_error_t* error);
+int line_sensor_calculate_error_for_branch(uint16_t* adc,
+                                           line_sensor_error_t* error,
+                                           line_sensor_branch_t branch,
+                                           bool* branch_active);
 HAL_StatusTypeDef line_sensor_stop(void);
 
 #endif /* ITR20001_H */

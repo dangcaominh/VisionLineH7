@@ -21,6 +21,8 @@ uint16_t adc_value[SENSOR_NUM] __attribute__((aligned(32), section(".ahb_sram"))
 static const uint16_t sensor_min[SENSOR_NUM] = {3092U, 22416U, 25172U, 22995U, 25986U};
 static const uint16_t sensor_max[SENSOR_NUM] = {63456U, 62931U, 62918U, 63271U, 63080U};
 
+#define LINE_SENSOR_BRANCH_GROUP_THRESHOLD 0.65F
+
 static volatile bool adc_complete = false;
 
 void HAL_ADC_ConvCpltCallback(ADC_HandleTypeDef *hadc)
@@ -65,48 +67,80 @@ HAL_StatusTypeDef line_sensor_read(uint16_t *buffer)
     return HAL_BUSY;
 }
 
+extern line_sensor_branch_t selected_branch;
+
 /**
- * @brief Calculate lateral error and an approximate heading error.
- *
- * Sensor positions are [-2d, -d, 0, d, 2d], where d is the spacing
- * between adjacent sensors. This implementation assumes that the black
- * line produces a lower ADC value than the white surface.
- *
+ * @brief Follow a selected branch at an intersection, otherwise follow the
+ *        weighted center of all active sensors.
  * @param adc ADC values from all five sensors.
- * @param error Output line errors.
+ * @param error Output line errors..
  * @return 0 if a line is detected, -1 if no sensor sees the line.
  */
 int line_sensor_calculate_error(uint16_t* adc, line_sensor_error_t* error)
 {
-    float weight[SENSOR_NUM];
-    float weight_sum = 0.0F;
+    float weights[SENSOR_NUM];
+    float total_weight = 0.0F;
     float weighted_position = 0.0F;
+    float left_weight = 0.0F;
+    float right_weight = 0.0F;
 
     for (int i = 0; i < SENSOR_NUM; i++)
     {
-        weight[i] = ((float)sensor_max[i] - (float)adc[i]) / ((float)sensor_max[i] - (float)sensor_min[i]);
+        weights[i] = ((float)sensor_max[i] - (float)adc[i]) /
+                     ((float)sensor_max[i] - (float)sensor_min[i]);
 
-        if (weight[i] < 0.0F)
+        if (weights[i] < 0.0F)
         {
-            weight[i] = 0.0F;
+            weights[i] = 0.0F;
         }
-        else if (weight[i] > 1.0F)
+        else if (weights[i] > 1.0F)
         {
-            weight[i] = 1.0F;
+            weights[i] = 1.0F;
         }
 
-        weight_sum += weight[i];
-        weighted_position += (float)(2 - i) * (float)SENSOR_SPACING * weight[i];
+        total_weight += weights[i];
+        weighted_position += (float)(2 - i) * (float)SENSOR_SPACING * weights[i];
+
+        if (i <= 1)
+        {
+            right_weight += weights[i];
+        }
+        else if (i >= 3)
+        {
+            left_weight += weights[i];
+        }
     }
 
-    if (weight_sum < 0.20F)
+    if (total_weight < 0.20F)
     {
         error->e_y = 0;
         error->e_phi = 0;
         return -1;
     }
 
-    error->e_y = weighted_position / weight_sum;
+    if (selected_branch != LINE_SENSOR_BRANCH_NONE && 
+        left_weight >= LINE_SENSOR_BRANCH_GROUP_THRESHOLD &&
+        right_weight >= LINE_SENSOR_BRANCH_GROUP_THRESHOLD)
+    {
+        const int first_sensor = (selected_branch == LINE_SENSOR_BRANCH_LEFT) ? 0 : 3;
+        const int last_sensor = (selected_branch == LINE_SENSOR_BRANCH_LEFT) ? 1 : 4;
+        float branch_weight = 0.0F;
+        float branch_position = 0.0F;
+
+        for (int i = first_sensor; i <= last_sensor; i++)
+        {
+            branch_weight += weights[i];
+            branch_position += (float)(2 - i) * (float)SENSOR_SPACING * weights[i];
+        }
+
+        if (branch_weight >= 0.20F)
+        {
+            weighted_position = branch_position;
+            total_weight = branch_weight;
+        }
+    }
+
+    error->e_y = weighted_position / total_weight;
     error->e_phi = 0;
     return 0;
 }

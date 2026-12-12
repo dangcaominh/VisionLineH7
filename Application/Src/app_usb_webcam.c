@@ -50,7 +50,7 @@ static void usb_webcam_run()
 	uint8_t* ptr = camera_get_image();
 	if (ptr == NULL)
 	{
-		return;
+		return;	
 	}
 #if USE_MJPEG == 1
 	if (camera_convert_jpeg(ptr) != 0)
