@@ -180,7 +180,6 @@ int camera_init_yuy2(void)
 	ov5640_sharpness(33);
 	ov5640_yuy2_mode();
 	ov5640_out_size_set(0, 0, 320, 240);
-	HAL_GPIO_WritePin(LED2_GPIO_Port, LED2_Pin, 1);
 
 	return 0;
 }

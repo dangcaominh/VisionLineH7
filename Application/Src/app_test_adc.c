@@ -16,8 +16,8 @@
 #include "app_test_adc.h"
 #include "itr20001.h"
 
-static uint16_t sensor_min[SENSOR_NUM] = {3092, 22416, 25172, 22995, 25986};
-static uint16_t sensor_max[SENSOR_NUM] = { 63456, 62931, 62918, 63271, 63080 };
+static const uint16_t sensor_min[SENSOR_NUM] = {19190U, 16024U, 11229U, 18147U, 14321U};
+static const uint16_t sensor_max[SENSOR_NUM] = { 63456U, 63164U, 63152U, 63582U, 63143U };
 static float y[SENSOR_NUM];
 
 const struct sys_mode_api test_adc_api =

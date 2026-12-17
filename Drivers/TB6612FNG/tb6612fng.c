@@ -167,10 +167,10 @@ void tb6612fng_brake(void)
 {
     tb6612fng_standby();
     tb6612fng_set_direction(MOTOR_ALL, MOTOR_REVERSE);
-    tb6612fng_set_speed(MOTOR_LEFT, 10.0);
-    tb6612fng_set_speed(MOTOR_RIGHT, 10.0);
+    tb6612fng_set_speed(MOTOR_LEFT, 80.0);
+    tb6612fng_set_speed(MOTOR_RIGHT, 80.0);
     tb6612fng_enable();
-    HAL_Delay(10);
+    HAL_Delay(100);
     
     tb6612fng_standby();
     __HAL_TIM_SET_COMPARE(&htim1, TIM_CHANNEL_1, 0);

@@ -123,6 +123,18 @@ static void Bootloader_ClearRequestedMode(void)
   RTC->BKP1R = 0U;
 }
 
+static void Bootloader_ClearRequestedModeOnPowerOn(void)
+{
+  bool powerOnReset = (__HAL_RCC_GET_FLAG(RCC_FLAG_PORRST) != RESET) ||
+                      (__HAL_RCC_GET_FLAG(RCC_FLAG_BORRST) != RESET);
+  __HAL_RCC_CLEAR_RESET_FLAGS();
+
+  if (powerOnReset)
+  {
+    Bootloader_ClearRequestedMode();
+  }
+}
+
 /* USER CODE END PFP */
 
 /* Private user code ---------------------------------------------------------*/
@@ -148,6 +160,7 @@ int main(void)
 
   /* Reset of all peripherals, Initializes the Flash interface and the Systick. */
   HAL_Init();
+  Bootloader_ClearRequestedModeOnPowerOn();
 
   /* USER CODE BEGIN Init */
 
@@ -181,14 +194,14 @@ int main(void)
 
   if (Bootloader_ReadRequestedMode(&mode))
   {
-    Bootloader_ClearRequestedMode();
-
     if (mode == BOOT_MODE_DFU)
     {
+      Bootloader_ClearRequestedMode();
       MX_USB_DEVICE_Init();
     }
     else
     {
+      /* Keep the application mode latched across MCU resets. */
       Bootloader_JumpToApplication();
     }
   }

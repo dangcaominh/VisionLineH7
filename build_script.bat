@@ -9,9 +9,12 @@ set "STM32_PORT=SWD"
 set "STM32_PROGRAMMER_CLI=STM32_Programmer_CLI.exe"
 set "DFU_UTIL=dfu-util.exe"
 set "ARM_OBJCOPY=arm-none-eabi-objcopy.exe"
-set "DFU_DEVICE=0483:52A4"
+set "DFU_DEVICE=0483:DF11"
 set "DFU_ALT=0"
 set "DFU_ADDRESS=0x08020000"
+set "DFU_MODE_COM_PORT=COM24"
+set "DFU_DETECT_ATTEMPTS=15"
+set "MODE_DEFAULT_COM_PORT=COM24"
 
 if "%~1"=="" goto :help
 if /I "%~1"=="help" goto :help
@@ -82,7 +85,9 @@ if "%~2"=="" (
     echo Usage: %~nx0 mode ^<0-7^> [COMport]
     exit /b 2
 )
-call :send_cdc "MODE %~2" "%~3"
+set "MODE_COM_PORT=%~3"
+if "%MODE_COM_PORT%"=="" set "MODE_COM_PORT=%MODE_DEFAULT_COM_PORT%"
+call :send_cdc "MODE %~2" "%MODE_COM_PORT%"
 exit /b %errorlevel%
 
 :command_dfu_mode
@@ -94,14 +99,15 @@ echo Usage: %~nx0 ^<command^>
 echo.
 echo Commands:
 echo   bootloader [upload] Build bootloader; upload flashes existing Debug ELF without rebuilding
-echo   debug [upload^|dfu] Build Debug, optionally flash it via ST-Link or USB
+echo   debug [upload^|dfu] Build Debug, optionally flash via ST-Link or USB
 echo   reldgb [upload^|dfu] Build RelWithDebInfo, optionally flash/update it
 echo   release [upload^|dfu] Build Release, optionally flash/update it
 echo   minsize [upload^|dfu] Build MinSizeRel, optionally flash/update it
+echo                    If DFU USB is absent, request MODE 7 via %DFU_MODE_COM_PORT%
 echo   reset             Reset MCU through ST-Link
 echo   clean    Remove the build directory
 echo   mode ^<0-7^> [COMport]
-echo                    Change boot mode through USB CDC ACM
+echo                    Change boot mode through USB CDC ACM (default COM24)
 echo   dfu [COMport]     Enter DFU mode through USB CDC ACM
 echo   help     Show this help
 echo.
@@ -234,6 +240,20 @@ if not exist "%ELF%" (
     exit /b 1
 )
 
+call :dfu_device_detected
+if errorlevel 1 (
+    echo.
+    echo [DFU] Device not detected. Sending MODE 7 via %DFU_MODE_COM_PORT%.
+    call :send_cdc "MODE 7" "%DFU_MODE_COM_PORT%"
+    if errorlevel 1 exit /b 1
+
+    call :wait_for_dfu_device
+    if errorlevel 1 (
+        echo DFU device %DFU_DEVICE% was not detected after %DFU_DETECT_ATTEMPTS% checks.
+        exit /b 1
+    )
+)
+
 set "BIN=build\%PRESET%\%PROJECT%.bin"
 echo.
 echo [Convert] %ELF% ^> %BIN%
@@ -254,6 +274,23 @@ if errorlevel 1 (
 )
 echo Runtime DFU thanh cong.
 exit /b 0
+
+:dfu_device_detected
+"%DFU_UTIL%" -l 2>&1 | findstr /I /C:"Found DFU: [%DFU_DEVICE%]" >nul
+if errorlevel 1 exit /b 1
+exit /b 0
+
+:wait_for_dfu_device
+echo [DFU] Waiting for USB DFU device...
+for /L %%I in (1,1,%DFU_DETECT_ATTEMPTS%) do (
+    timeout /t 1 /nobreak >nul
+    call :dfu_device_detected
+    if not errorlevel 1 (
+        echo [DFU] Device detected.
+        exit /b 0
+    )
+)
+exit /b 1
 
 :flash
 set "PRESET=%~1"

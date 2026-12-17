@@ -20,13 +20,15 @@
 #include "camera.h"
 #include "tb6612fng.h"
 #include "itr20001.h"
+#include <math.h>
 #include <stdio.h>
 
 #define SAMPLETIME_S  0.002F
 #define BASE_DUTY     100.0F
 #define STEER_LIMIT   120.0F
 #define START_FRAMES 8
-#define CONFIRM_FRAMES 3
+#define CONFIRM_FRAMES 5
+#define USE_DARK_MAGIC 1
 
 extern uint8_t gray[PIXELS];
 extern uint8_t ycbcr_buffer[IMAGE_SIZE];
@@ -54,7 +56,7 @@ static int normal_mode_init()
         return -1;
     }
 
-    if (pid_init(&steering_pid, 2.6F, 1.2F, 0.2F,
+    if (pid_init(&steering_pid, 4.0F, 2.0F, 0.3F,
                  SAMPLETIME_S,
                  -STEER_LIMIT,
                  STEER_LIMIT) != 0)
@@ -117,6 +119,7 @@ static void normal_mode_run()
         pid_reset(&steering_pid);
         tb6612fng_brake();
         tb6612fng_stop();
+        run_mode = SYS_MODE_STOPPED;
         return;
     }
 
@@ -129,15 +132,17 @@ static void normal_mode_run()
     float left_duty = BASE_DUTY + steering;
     float right_duty = BASE_DUTY - steering;
 
-    left_duty = pid_clamp(left_duty, 0.0F, 100.0F);
-    right_duty = pid_clamp(right_duty, 0.0F, 100.0F);
+    left_duty = pid_clamp(left_duty, -100.0F, 100.0F);
+    right_duty = pid_clamp(right_duty, -100.0F, 100.0F);
 
+    tb6612fng_set_direction(MOTOR_LEFT, (left_duty < 0.0F) ? MOTOR_REVERSE : MOTOR_FORWARD);
+    tb6612fng_set_direction(MOTOR_RIGHT,(right_duty < 0.0F) ? MOTOR_REVERSE : MOTOR_FORWARD);
     tb6612fng_standby();
-    tb6612fng_set_direction(MOTOR_ALL, MOTOR_FORWARD);
-    tb6612fng_set_speed(MOTOR_LEFT, left_duty);
-    tb6612fng_set_speed(MOTOR_RIGHT, right_duty);
+    tb6612fng_set_speed(MOTOR_LEFT, fabsf(left_duty));
+    tb6612fng_set_speed(MOTOR_RIGHT, fabsf(right_duty));
     tb6612fng_enable();
-
+    
+#if (USE_DARK_MAGIC == 0)
     get_yuy2(ycbcr_buffer);
     yuy2_to_grayscale(ycbcr_buffer, gray);
 
@@ -175,8 +180,7 @@ static void normal_mode_run()
     {
         counter = 0;
     }
-
-    SCB_CleanDCache_by_Addr((uint32_t*)ycbcr_buffer, IMAGE_SIZE);
+#endif
 }
 
 static void normal_mode_stop()

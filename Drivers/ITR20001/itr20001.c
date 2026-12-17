@@ -18,16 +18,19 @@
 
 extern ADC_HandleTypeDef hadc1;
 uint16_t adc_value[SENSOR_NUM] __attribute__((aligned(32), section(".ahb_sram")));
-static const uint16_t sensor_min[SENSOR_NUM] = {3092U, 22416U, 25172U, 22995U, 25986U};
-static const uint16_t sensor_max[SENSOR_NUM] = {63456U, 62931U, 62918U, 63271U, 63080U};
+static const uint16_t sensor_min[SENSOR_NUM] = {19190U, 16024U, 11229U, 18147U, 14321U};
+static const uint16_t sensor_max[SENSOR_NUM] = { 63456U, 63164U, 63152U, 63582U, 63143U };
 
-#define LINE_SENSOR_BRANCH_GROUP_THRESHOLD 0.65F
-#define LINE_SENSOR_BRANCH_RELEASE_THRESHOLD 0.35F
+
+#define LINE_SENSOR_BRANCH_GROUP_THRESHOLD 0.7F
+#define LINE_SENSOR_BRANCH_RELEASE_THRESHOLD 0.25F
 #define LINE_SENSOR_BRANCH_RELEASE_SAMPLES 3U
+#define LINE_SENSOR_BRANCH_HOLD_SAMPLES 50U
 
 static volatile bool adc_complete = false;
 static bool branch_tracking = false;
 static uint8_t branch_release_count = 0U;
+static uint8_t branch_hold_count = 0U;
 static line_sensor_branch_t tracked_branch = LINE_SENSOR_BRANCH_NONE;
 static float tracked_branch_position = 0.0F;
 static bool tracked_branch_position_valid = false;
@@ -48,6 +51,7 @@ HAL_StatusTypeDef line_sensor_init(void)
 {
     branch_tracking = false;
     branch_release_count = 0U;
+    branch_hold_count = 0U;
     tracked_branch = LINE_SENSOR_BRANCH_NONE;
     tracked_branch_position_valid = false;
     SCB_InvalidateDCache_by_Addr((uint32_t *)adc_value, sizeof(adc_value));
@@ -137,18 +141,25 @@ int line_sensor_calculate_error(uint16_t* adc, line_sensor_error_t* error)
         branch_tracking = true;
         tracked_branch = selected_branch;
         branch_release_count = 0U;
+        branch_hold_count = LINE_SENSOR_BRANCH_HOLD_SAMPLES;
         tracked_branch_position_valid = false;
+        if (tracked_branch == LINE_SENSOR_BRANCH_LEFT)
+        {
+            HAL_GPIO_WritePin(LED1_GPIO_Port, LED1_Pin, GPIO_PIN_SET);
+        }
     }
 
     if (branch_tracking)
     {
-        const float unselected_weight =
-            (tracked_branch == LINE_SENSOR_BRANCH_LEFT) ? right_weight : left_weight;
-
-        if (unselected_weight < LINE_SENSOR_BRANCH_RELEASE_THRESHOLD)
+        if (left_weight < LINE_SENSOR_BRANCH_RELEASE_THRESHOLD &&
+            right_weight < LINE_SENSOR_BRANCH_RELEASE_THRESHOLD)
         {
-            branch_release_count++;
-            if (branch_release_count >= LINE_SENSOR_BRANCH_RELEASE_SAMPLES)
+            if (branch_release_count < LINE_SENSOR_BRANCH_RELEASE_SAMPLES)
+            {
+                branch_release_count++;
+            }
+            if (branch_release_count >= LINE_SENSOR_BRANCH_RELEASE_SAMPLES &&
+                branch_hold_count == 0U)
             {
                 branch_tracking = false;
                 tracked_branch = LINE_SENSOR_BRANCH_NONE;
@@ -161,10 +172,14 @@ int line_sensor_calculate_error(uint16_t* adc, line_sensor_error_t* error)
         }
     }
 
-    if (branch_tracking)
+    if (branch_hold_count > 0U &&
+        (tracked_branch == LINE_SENSOR_BRANCH_LEFT ||
+         tracked_branch == LINE_SENSOR_BRANCH_RIGHT))
     {
-        const int first_sensor = (tracked_branch == LINE_SENSOR_BRANCH_LEFT) ? 0 : 3;
-        const int last_sensor = (tracked_branch == LINE_SENSOR_BRANCH_LEFT) ? 1 : 4;
+        const int first_sensor =
+            (tracked_branch == LINE_SENSOR_BRANCH_LEFT) ? 0 : 4;
+        const int last_sensor =
+            (tracked_branch == LINE_SENSOR_BRANCH_LEFT) ? 0 : 4;
         float branch_weight = 0.0F;
         float branch_position = 0.0F;
 
@@ -176,16 +191,18 @@ int line_sensor_calculate_error(uint16_t* adc, line_sensor_error_t* error)
 
         if (branch_weight >= 0.20F)
         {
-            tracked_branch_position = branch_position / branch_weight;
-            tracked_branch_position_valid = true;
             weighted_position = branch_position;
             total_weight = branch_weight;
+            tracked_branch_position = branch_position / branch_weight;
+            tracked_branch_position_valid = true;
         }
         else if (tracked_branch_position_valid)
         {
             weighted_position = tracked_branch_position;
             total_weight = 1.0F;
         }
+
+        branch_hold_count--;
     }
 
     error->e_y = weighted_position / total_weight;

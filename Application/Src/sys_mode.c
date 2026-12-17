@@ -38,8 +38,36 @@ static const sys_mode_handle sys_mode_table[SYS_MODE_COUNT] = {
 };
 
 /**
+ * @brief Initialize one mode selected by the boot request or hardware switch.
+ */
+static sys_mode_t sys_mode_start(uint32_t mode)
+{
+    if (mode >= SYS_MODE_COUNT) {
+        printf("Invalid mode\r\n");
+        return ERR_INVAL;
+    }
+
+    const sys_mode_handle* handle = &sys_mode_table[mode];
+    const struct sys_mode_api* api = handle->api;
+
+    if (api && api->init) {
+        int ret = api->init();
+        if (ret != 0) {
+            return ret;
+        }
+    }
+    else
+    {
+        printf("Invalid api struct or api init pointer\r\n");
+        return ERR_INVAL;
+    }
+
+    return (sys_mode_t)mode;
+}
+
+/**
  * @brief  Lựa chọn chế độ hoạt động ngay khi vừa boot
- * @param  mode: Dữ liệu đọc từ công tắc gạt
+ * @param  mode: Boot request retained by the bootloader, or DIP switch value
  * @param 0x0: Sensor calibration
  * @param 0x1: Cổng USB Highspeed được dùng làm USB Webcam
  * @param 0x2: Chạy test ADC
@@ -56,27 +84,9 @@ sys_mode_t sys_mode_init(void)
 
     if (boot_mode_read(&boot_mode))
     {
-        boot_mode_clear();
-
         if (boot_mode < SYS_MODE_COUNT)
         {
-            const sys_mode_handle* handle = &sys_mode_table[boot_mode];
-            const struct sys_mode_api* api = handle->api;
-
-            if (api && api->init)
-            {
-                if (api->init() != 0)
-                {
-                    return ERR_INVAL;
-                }
-            }
-            else
-            {
-                printf("Invalid api struct or api init pointer\r\n");
-                return ERR_INVAL;
-            }
-
-            return (sys_mode_t)boot_mode;
+            return sys_mode_start(boot_mode);
         }
     }
 
@@ -86,25 +96,7 @@ sys_mode_t sys_mode_init(void)
 
     uint8_t mode_val = (bit2 << 2) | (bit1 << 1) | (bit0 << 0);
 
-    if (mode_val < SYS_MODE_COUNT) {
-        const sys_mode_handle* handle = &sys_mode_table[mode_val];
-        const struct sys_mode_api* api = handle->api;
-
-        if (api && api->init) {
-            int ret = api->init();
-            if (ret != 0) {
-                return ret; /* Init failed */
-            }
-        }
-        else
-        {
-            printf("Invalid api struct or api init pointer\r\n");
-            return ERR_INVAL;
-        }
-        return (sys_mode_t)mode_val;
-    }
-    printf("Invalid mode\r\n");
-    return ERR_INVAL;
+    return sys_mode_start(mode_val);
 }
 
 /**
